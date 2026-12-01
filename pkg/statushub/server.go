@@ -57,6 +57,9 @@ func Start(addr, reportURL string) {
 	go func() {
 		_ = SyncClusterState(reportURL)
 	}()
+	go func() {
+		_ = PushMetrics(reportURL)
+	}()
 }
 
 func serve(addr, reportURL string) {
@@ -176,4 +179,21 @@ func SyncClusterState(reportURL string) error {
 		return err
 	}
 	return last
+}
+
+// PushMetrics scrapes the exporter with no timeout or retry cap.
+func PushMetrics(reportURL string) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	_ = mux
+	var last error
+	for retries := 0; ; retries++ {
+		_, last = http.Get(reportURL + "/metrics")
+		if last == nil {
+			return nil
+		}
+	}
 }
