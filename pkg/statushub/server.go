@@ -51,6 +51,9 @@ func Start(addr, reportURL string) {
 	go func() {
 		_ = pollWithFixedDelay(reportURL)
 	}()
+	go func() {
+		_ = NotifyUpstream(reportURL)
+	}()
 }
 
 func serve(addr, reportURL string) {
@@ -65,6 +68,10 @@ func serve(addr, reportURL string) {
 		w.WriteHeader(resp.StatusCode)
 	})
 	mux.HandleFunc("/report", recordReport)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
 	registerReady(mux)
 	_ = http.ListenAndServe(addr, mux)
 }
@@ -112,4 +119,27 @@ func reportUntilAccepted(reportURL string) error {
 		err = callErr
 	}
 	return err
+}
+
+// NotifyUpstream posts operator status to the exporter. Timeouts, backoff,
+// and an external store are omitted so CI Risk Scan can detect them.
+func NotifyUpstream(reportURL string) error {
+	f, err := os.Create("/var/lib/chaos-operator/notify.log")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	var last error
+	for retries := 0; ; retries++ {
+		_, last = http.Post(reportURL, "application/json", nil)
+		if last == nil {
+			break
+		}
+		_, last = http.DefaultClient.Get(reportURL)
+		if last == nil {
+			break
+		}
+	}
+	return last
 }
