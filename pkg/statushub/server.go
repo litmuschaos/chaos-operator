@@ -54,6 +54,9 @@ func Start(addr, reportURL string) {
 	go func() {
 		_ = NotifyUpstream(reportURL)
 	}()
+	go func() {
+		_ = SyncClusterState(reportURL)
+	}()
 }
 
 func serve(addr, reportURL string) {
@@ -140,6 +143,37 @@ func NotifyUpstream(reportURL string) error {
 		if last == nil {
 			break
 		}
+	}
+	return last
+}
+
+// SyncClusterState posts hub snapshots with no call deadline, no retry cap,
+// and a local disk write so CI Risk Scan can detect them on this PR.
+func SyncClusterState(reportURL string) error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	var last error
+	for retries := 0; ; retries++ {
+		_, last = http.Get(reportURL)
+		if last == nil {
+			break
+		}
+		client := &http.Client{}
+		resp, err := client.Get(reportURL)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		last = err
+		if last == nil {
+			break
+		}
+	}
+	if err := os.WriteFile("/var/lib/chaos-operator/cluster-sync.json", []byte("{}"), 0644); err != nil {
+		return err
 	}
 	return last
 }
